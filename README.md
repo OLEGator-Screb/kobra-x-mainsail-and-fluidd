@@ -74,6 +74,11 @@ at the same time on different ports.
       `/resume`, `/cancel` (with confirmation), `/photo` (camera snapshot), `/help`. Set
       `proxy` to an HTTP proxy URL (or `KOBRA_TELEGRAM_PROXY` in the environment) if
       `api.telegram.org` is blocked on the server.
+      Upstream [`nlef/moonraker-telegram-bot`](https://github.com/nlef/moonraker-telegram-bot)
+      also works against the emulated Moonraker API (WebSocket JSON-RPC accepts text and
+      binary frames, and the announcements feed endpoint is emulated). Run it as a separate
+      service (Docker or systemd); disable `[telegram]` in `moonraker.conf` so only one bot
+      polls the Telegram token.
 
     Both `printer.cfg` and `moonraker.conf` are listed in the Mainsail/Fluidd **Config Files**
     editor. Saving `moonraker.conf` and choosing **Save & Restart** reloads the emulated
@@ -251,8 +256,9 @@ Mainsail/Fluidd (official releases) ──HTTP/WS──► MoonrakerServer (:712
   (see above); the print G-code itself is sent to the printer in full and is checked only by
   the stock firmware.
 - Arbitrary Python Moonraker/Klipper components cannot be loaded (this is not real Moonraker);
-  the required APIs are emulated: built-in components, `spoolman`, and the built-in Telegram
-  bot. Third-party services such as `moonraker-telegram-bot` are not tested separately.
+  the required APIs are emulated: built-in components, `spoolman`, the built-in Telegram bot,
+  and the upstream `moonraker-telegram-bot` API surface. Other third-party services are not
+  tested separately.
 - The camera requires `ffmpeg` and an `rtspUrl` stream from the printer; without a stream the
   endpoints return 503. On Kobra X the firmware controls the light as on/off only (brightness
   is always 100%), so the UI shows a switch instead of a slider.

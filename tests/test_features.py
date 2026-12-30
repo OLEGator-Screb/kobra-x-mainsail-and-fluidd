@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import socket
 
 import aiohttp
@@ -753,6 +754,59 @@ async def test_pause_cancel_exclude_objects_and_emergency_stop(tmp_path, monkeyp
                     if msg.get("id") == 1:
                         assert msg.get("result") == "ok"
                         break
+
+
+@pytest.mark.asyncio
+async def test_websocket_binary_json_and_announcements_feed(tmp_path, monkeypatch):
+    async with stack(tmp_path, monkeypatch) as (fake, bridge, server, store, base):
+        async with aiohttp.ClientSession() as s:
+            async with s.ws_connect(base.replace("http://", "ws://") + "/websocket") as ws:
+                await asyncio.sleep(0.2)
+                while True:
+                    try:
+                        await asyncio.wait_for(ws.receive(), 0.1)
+                    except asyncio.TimeoutError:
+                        break
+                # Upstream moonraker-telegram-bot sends JSON-RPC payloads as binary frames.
+                await ws.send_bytes(
+                    json.dumps({"jsonrpc": "2.0", "id": 7, "method": "printer.info"}).encode()
+                )
+                while True:
+                    msg = await asyncio.wait_for(ws.receive(), 2)
+                    assert msg.type == aiohttp.WSMsgType.TEXT
+                    data = json.loads(msg.data)
+                    if data.get("id") == 7:
+                        assert data["result"]["state"] == "ready"
+                        break
+                await ws.send_bytes(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 8,
+                            "method": "printer.objects.subscribe",
+                            "params": {
+                                "objects": {
+                                    "print_stats": None,
+                                    "virtual_sdcard": ["progress"],
+                                }
+                            },
+                        }
+                    ).encode()
+                )
+                while True:
+                    msg = await asyncio.wait_for(ws.receive(), 2)
+                    data = json.loads(msg.data)
+                    if data.get("id") == 8:
+                        assert set(data["result"]["status"]) == {
+                            "print_stats",
+                            "virtual_sdcard",
+                        }
+                        break
+            async with s.post(
+                base + "/server/announcements/feed?name=moonraker-telegram-bot"
+            ) as r:
+                assert r.status == 200
+                assert (await r.json())["result"]["name"] == "moonraker-telegram-bot"
 
 
 @pytest.mark.asyncio

@@ -1131,10 +1131,11 @@ class MoonrakerServer:
                 }
             )
             async for msg in ws:
-                if msg.type == WSMsgType.TEXT:
+                if msg.type in (WSMsgType.TEXT, WSMsgType.BINARY):
                     try:
-                        data = json.loads(msg.data)
-                    except json.JSONDecodeError:
+                        raw = msg.data if isinstance(msg.data, str) else msg.data.decode("utf-8")
+                        data = json.loads(raw)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
                     requests = data if isinstance(data, list) else [data]
                     for req in requests:
@@ -1623,6 +1624,10 @@ class MoonrakerServer:
         async def announcements_list(request):
             return web.json_response({"result": {"entries": [], "feeds": []}})
 
+        async def announcements_feed(request):
+            name = request.query.get("name", "feed")
+            return web.json_response({"result": {"name": name}})
+
         async def access_api_key(request):
             return web.json_response({"result": "kobra-x-mainsail-and-fluidd-no-auth"})
 
@@ -1740,6 +1745,7 @@ class MoonrakerServer:
         r.add_get("/api/version", api_version)
         r.add_get("/websocket", self.handle_ws)
         r.add_get("/server/announcements/list", announcements_list)
+        r.add_post("/server/announcements/feed", announcements_feed)
         r.add_get("/access/api_key", access_api_key)
         r.add_get("/access/info", access_info)
         r.add_route("*", "/access/oneshot_token", access_oneshot)
