@@ -1118,6 +1118,9 @@ async def test_config_files_visible_and_editable(tmp_path, monkeypatch):
     async with stack(tmp_path, monkeypatch) as (fake, bridge, server, store, base):
         async with aiohttp.ClientSession() as s:
             # Config root lists printer.cfg and moonraker.conf for Mainsail/Fluidd.
+            async with s.get(base + "/server/info") as r:
+                info = (await r.json())["result"]
+            assert "config" in info["registered_directories"]
             async with s.get(base + "/server/files/list?root=config") as r:
                 entries = (await r.json())["result"]
             assert [e["path"] for e in entries] == ["printer.cfg", "moonraker.conf"]

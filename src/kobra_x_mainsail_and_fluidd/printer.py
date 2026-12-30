@@ -3081,7 +3081,7 @@ class PrinterBridge:
             "klippy_state": "ready",
             "components": components,
             "failed_components": [],
-            "registered_directories": ["gcodes"],
+            "registered_directories": ["gcodes", "config"],
             "warnings": [],
             "websocket_count": ws_count,
             "moonraker_version": "v0.9.3-1",
