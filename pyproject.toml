@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kobra-x-mainsail-and-fluidd"
+version = "0.1.0"
+description = "KIAUH-style TUI + Moonraker bridge for Anycubic Kobra printers with Mainsail/Fluidd"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = [
+    "aiohttp>=3.9",
+    "paho-mqtt>=2.0",
+    "cryptography>=42",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+kobra-x-mainsail-and-fluidd = "kobra_x_mainsail_and_fluidd.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kobra_x_mainsail_and_fluidd = ["certs/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
