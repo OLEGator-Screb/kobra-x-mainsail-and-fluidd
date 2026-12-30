@@ -1142,10 +1142,19 @@ async def test_telegram_bot_commands_and_notifications(tmp_path, monkeypatch):
                     await task
         bot = TelegramBot(
             server,
-            {"token": "test-token", "chat_id": "111, 222", "notify_start": "true"},
+            {
+                "token": "test-token",
+                "chat_id": "111, 222",
+                "notify_start": "true",
+                "proxy": "http://user:p%40ss@127.0.0.1:1081",
+            },
         )
         assert bot.chat_ids == [111, 222]
         assert bot.token == "test-token"
+        assert bot.proxy == "http://127.0.0.1:1081"
+        assert bot.proxy_auth is not None and bot.proxy_auth.login == "user"
+        assert bot.proxy_auth.password == "p@ss"
+        assert bot._proxy_kwargs() == {"proxy": "http://127.0.0.1:1081", "proxy_auth": bot.proxy_auth}
 
         sent: list[tuple[int, str]] = []
 

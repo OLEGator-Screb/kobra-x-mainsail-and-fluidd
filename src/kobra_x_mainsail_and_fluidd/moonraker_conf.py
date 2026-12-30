@@ -11,6 +11,7 @@ that kobra-x-mainsail-and-fluidd emulates:
     [telegram]
     token: 123456789:AA...
     chat_id: 123456789
+    proxy: http://127.0.0.1:1081   # optional HTTP proxy
 
 The file lives next to ``printer.cfg`` at
 ``~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/moonraker.conf`` and is read
@@ -38,6 +39,7 @@ DEFAULT_MOONRAKER_CONF = """# Kobra X Mainsail and Fluidd moonraker.conf — emu
 # chat_id: one or more chat IDs separated by commas.
 # token: 123456789:AAExampleTokenFromBotFather
 # chat_id: 123456789
+# proxy: http://127.0.0.1:1081   # optional HTTP proxy if Telegram is blocked directly
 """
 
 

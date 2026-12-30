@@ -68,10 +68,12 @@ at the same time on different ports.
       `notify_spoolman_status_changed` / `notify_active_spool_set` and deducts filament usage
       (`supplies_usage`) from the selected spool. The Spoolman panel appears in
       Mainsail/Fluidd; the Spoolman server itself runs separately (Docker/systemd);
-    - **Telegram bot**: `[telegram] token: ...`, `chat_id: ...` — a built-in long-polling bot
-      on `aiohttp` (no extra dependencies): notifications on print start, pause, finish,
-      cancel, error and connection loss; commands `/status`, `/pause`, `/resume`, `/cancel`
-      (with confirmation), `/photo` (camera snapshot), `/help`.
+    - **Telegram bot**: `[telegram] token: ...`, `chat_id: ...`, optional `proxy: ...` — a
+      built-in long-polling bot on `aiohttp` (no extra dependencies): notifications on print
+      start, pause, finish, cancel, error and connection loss; commands `/status`, `/pause`,
+      `/resume`, `/cancel` (with confirmation), `/photo` (camera snapshot), `/help`. Set
+      `proxy` to an HTTP proxy URL (or `KOBRA_TELEGRAM_PROXY` in the environment) if
+      `api.telegram.org` is blocked on the server.
 - **One interface for all printers**: each printer gets its own port; the active UI (Mainsail
   or Fluidd) is served on the same port, so the web UI and the Moonraker API share one origin
   without CORS or a proxy.

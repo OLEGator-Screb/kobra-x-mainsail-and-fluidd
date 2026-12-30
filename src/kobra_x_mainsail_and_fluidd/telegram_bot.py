@@ -5,6 +5,7 @@ Configured per printer in ``moonraker.conf``::
     [telegram]
     token: 123456789:AA...
     chat_id: 123456789
+    proxy: http://127.0.0.1:1081   # optional HTTP proxy
 
 Uses Telegram Bot API long polling over the aiohttp dependency the bridge
 already requires (no extra packages). Only whitelisted chat IDs are served.
@@ -15,13 +16,32 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 import aiohttp
 
 from . import camera
 
 log = logging.getLogger("kobra_x_mainsail_and_fluidd.telegram")
+
+
+def _parse_proxy(raw: Any) -> tuple[str | None, aiohttp.BasicAuth | None]:
+    """Parse an optional HTTP proxy URL, extracting Basic credentials."""
+    value = str(raw or "").strip()
+    if not value:
+        return None, None
+    parts = urlsplit(value)
+    if parts.username is None:
+        return value, None
+    auth = aiohttp.BasicAuth(unquote(parts.username), unquote(parts.password or ""))
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host + (f":{parts.port}" if parts.port else "")
+    clean = f"{parts.scheme}://{netloc}{parts.path or ''}"
+    return clean, auth
 
 HELP_TEXT = (
     "Команды:\n"
@@ -52,6 +72,9 @@ class TelegramBot:
         self.server = server
         self.bridge = server.bridge
         self.token = str(section.get("token") or "").strip()
+        self.proxy, self.proxy_auth = _parse_proxy(
+            section.get("proxy") or os.environ.get("KOBRA_TELEGRAM_PROXY") or ""
+        )
         self.chat_ids: list[int] = []
         raw_chats = str(section.get("chat_id") or section.get("chat_ids") or "")
         for part in raw_chats.replace(";", ",").split(","):
@@ -102,10 +125,11 @@ class TelegramBot:
             self._notify_loop(), name=f"telegram-notify-{self.bridge.config.id}"
         )
         log.info(
-            "[%s] Telegram bot started (%d chat(s), token …%s)",
+            "[%s] Telegram bot started (%d chat(s), token …%s%s)",
             self.bridge.config.id,
             len(self.chat_ids),
             self.token[-4:] if len(self.token) > 4 else "",
+            f", proxy {self.proxy}" if self.proxy else "",
         )
 
     async def stop(self) -> None:
@@ -143,6 +167,11 @@ class TelegramBot:
             value = value.replace(self.token, "***")
         return value
 
+    def _proxy_kwargs(self) -> dict[str, Any]:
+        if not self.proxy:
+            return {}
+        return {"proxy": self.proxy, "proxy_auth": self.proxy_auth}
+
     async def _api(
         self,
         method: str,
@@ -152,19 +181,20 @@ class TelegramBot:
         if self.session is None:
             raise RuntimeError("Telegram session is not started")
         url = self._url(method)
+        proxy_kwargs = self._proxy_kwargs()
         if files:
             form = aiohttp.FormData()
             for key, value in (payload or {}).items():
                 form.add_field(key, str(value))
             for key, (filename, data, content_type) in files.items():
                 form.add_field(key, data, filename=filename, content_type=content_type)
-            async with self.session.post(url, data=form) as r:
+            async with self.session.post(url, data=form, **proxy_kwargs) as r:
                 try:
                     result = await r.json(content_type=None)
                 except Exception:  # noqa: BLE001
                     result = {"ok": False, "description": f"HTTP {r.status}"}
         else:
-            async with self.session.post(url, json=payload or {}) as r:
+            async with self.session.post(url, json=payload or {}, **proxy_kwargs) as r:
                 try:
                     result = await r.json(content_type=None)
                 except Exception:  # noqa: BLE001
@@ -208,6 +238,7 @@ class TelegramBot:
                     self._url("getUpdates"),
                     params=params,
                     timeout=aiohttp.ClientTimeout(total=35),
+                    **self._proxy_kwargs(),
                 ) as r:
                     status = r.status
                     try:
