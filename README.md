@@ -1,5 +1,16 @@
 # Kobra X Mainsail and Fluidd
 
+<p align="center">
+  <a href="https://sqroot.tech/projects/kobra-x-mainsail-and-fluidd/">
+    <img src="https://img.shields.io/badge/Website-Kobra%20X%20Mainsail%20%26%20Fluidd-4f8cff?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Kobra X Mainsail and Fluidd website">
+  </a>
+  <a href="https://github.com/OLEGator-Screb/kobra-x-mainsail-and-fluidd/releases">
+    <img src="https://img.shields.io/badge/Releases-Source%20archive-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Kobra X Mainsail and Fluidd releases">
+  </a>
+</p>
+
+- Website: [sqroot.tech/projects/kobra-x-mainsail-and-fluidd](https://sqroot.tech/projects/kobra-x-mainsail-and-fluidd/) ([English](https://sqroot.tech/projects/kobra-x-mainsail-and-fluidd/en/)) — [latest release and source download](https://sqroot.tech/projects/kobra-x-mainsail-and-fluidd/#release)
+
 **A KIAUH-style TUI + Moonraker emulator for Anycubic Kobra printers.**
 Installs the **real Mainsail or Fluidd** from their official GitHub releases onto a home
 server (Linux / mini-PC / Raspberry Pi) and lets you control Anycubic Kobra printers (Kobra X,
