@@ -258,6 +258,13 @@ Mainsail/Fluidd (official releases) ──HTTP/WS──► MoonrakerServer (:712
   macros are not executed. Manual moves and heating are limited by the printer's `printer.cfg`
   (see above); the print G-code itself is sent to the printer in full and is checked only by
   the stock firmware.
+- **Restart and power buttons:** `RESTART` / `FIRMWARE_RESTART` (Mainsail top menu, Fluidd,
+  Telegram bot) run an emulated Klipper restart cycle — `notify_klippy_disconnected` then
+  `notify_klippy_ready`, `printer.cfg` limits reload and state refresh — without interrupting
+  the printer. **Host Reboot / Shutdown** run `systemctl reboot` / `poweroff` (or
+  `shutdown -r/-h now`) on the host running the bridge, so they need permission to power off
+  that machine. `machine.services.restart` maps `klipper` to the emulated restart and
+  `moonraker` to reloading `moonraker.conf` components.
 - Arbitrary Python Moonraker/Klipper components cannot be loaded (this is not real Moonraker);
   the required APIs are emulated: built-in components, `spoolman`, the built-in Telegram bot,
   and the upstream `moonraker-telegram-bot` API surface. Other third-party services are not

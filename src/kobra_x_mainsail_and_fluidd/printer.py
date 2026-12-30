@@ -367,6 +367,7 @@ class PrinterBridge:
         self._gate_base: dict[int, dict[str, Any]] = {}
         self._load_gate_edits()
         self.on_gcode_response: Callable[[str], None] | None = None
+        self.on_klippy_restart: Callable[[bool], None] | None = None
         self._pending_print: dict[str, Any] | None = None
         self.running = False
         self._task: asyncio.Task | None = None
@@ -1695,6 +1696,11 @@ class PrinterBridge:
                 self._respond("Pressure Advance: Auto")
             elif cmd == "TURN_OFF_HEATERS":
                 self.set_temperature(nozzle=0, bed=0)
+            elif cmd in ("RESTART", "FIRMWARE_RESTART"):
+                firmware = cmd == "FIRMWARE_RESTART"
+                if self.on_klippy_restart is not None:
+                    self.on_klippy_restart(firmware)
+                self._respond("// Firmware restart" if firmware else "// Klipper restart")
             elif cmd == "M112":
                 await self.emergency_stop()
             elif cmd == "EXCLUDE_OBJECT_RESET":

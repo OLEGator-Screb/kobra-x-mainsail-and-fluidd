@@ -1278,6 +1278,80 @@ async def test_upstream_telegram_conf_visible_and_editable(tmp_path, monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_restart_and_host_power_buttons(tmp_path, monkeypatch):
+    import kobra_x_mainsail_and_fluidd.moonraker as moonraker_mod
+
+    power_calls: list[str] = []
+    # Never run a real host reboot/shutdown from tests.
+    monkeypatch.setattr(moonraker_mod, "_host_power_command", lambda action: ["true"])
+    monkeypatch.setattr(moonraker_mod, "_run_host_power", lambda action: power_calls.append(action))
+    monkeypatch.setattr(moonraker_mod, "HOST_POWER_DELAY", 0.05)
+
+    async def request_and_restart(ws, req_id, method, params):
+        await ws.send_json(
+            {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}
+        )
+        result = None
+        seen_disconnected = False
+        events: list[str] = []
+        while True:
+            msg = await asyncio.wait_for(ws.receive_json(), 5)
+            if msg.get("id") == req_id:
+                result = msg.get("result")
+                assert result == "ok"
+            kind = msg.get("method")
+            if kind == "notify_klippy_disconnected":
+                seen_disconnected = True
+                events = ["disconnected"]
+            elif kind == "notify_klippy_ready" and seen_disconnected:
+                events.append("ready")
+            if result is not None and events and events[-1] == "ready":
+                return result, events
+
+    async def wait_for_power_calls(expected: int) -> None:
+        for _ in range(60):
+            if len(power_calls) >= expected:
+                return
+            await asyncio.sleep(0.05)
+
+    async with stack(tmp_path, monkeypatch) as (fake, bridge, server, store, base):
+        async with aiohttp.ClientSession() as s:
+            async with s.ws_connect(base + "/websocket") as ws:
+                # RPC used by Fluidd and the Telegram bot.
+                _, events = await request_and_restart(ws, 1, "printer.restart", {})
+                assert events == ["disconnected", "ready"]
+
+                # G-code sent by Mainsail top menu ("Restart Klipper").
+                _, events = await request_and_restart(
+                    ws, 2, "printer.gcode.script", {"script": "RESTART"}
+                )
+                assert events == ["disconnected", "ready"]
+
+                # Host reboot/shutdown buttons run the host command after replying.
+                await ws.send_json(
+                    {"jsonrpc": "2.0", "id": 3, "method": "machine.reboot", "params": {}}
+                )
+                while True:
+                    msg = await asyncio.wait_for(ws.receive_json(), 5)
+                    if msg.get("id") == 3:
+                        assert msg["result"] == "ok"
+                        break
+                await wait_for_power_calls(1)
+                assert power_calls == ["reboot"]
+
+                await ws.send_json(
+                    {"jsonrpc": "2.0", "id": 4, "method": "machine.shutdown", "params": {}}
+                )
+                while True:
+                    msg = await asyncio.wait_for(ws.receive_json(), 5)
+                    if msg.get("id") == 4:
+                        assert msg["result"] == "ok"
+                        break
+                await wait_for_power_calls(2)
+                assert power_calls == ["reboot", "poweroff"]
+
+
+@pytest.mark.asyncio
 async def test_spoolman_not_configured(tmp_path, monkeypatch):
     async with stack(tmp_path, monkeypatch) as (fake, bridge, server, store, base):
         assert server.spoolman is None

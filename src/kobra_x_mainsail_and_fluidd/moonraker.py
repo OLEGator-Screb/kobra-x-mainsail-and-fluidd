@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import tempfile
 import time
 from collections import deque
@@ -38,6 +39,30 @@ from .telegram_bot import TelegramBot
 from .ui_install import UI_SOURCES
 
 log = logging.getLogger("kobra_x_mainsail_and_fluidd.moonraker")
+
+# Delay before a host reboot/shutdown command runs, so the JSON-RPC reply reaches
+# Mainsail/Fluidd (and the Telegram bot) before the host goes down.
+HOST_POWER_DELAY = 0.5
+
+
+def _host_power_command(action: str) -> list[str] | None:
+    """Return the host reboot/poweroff command, or None if unavailable."""
+    systemctl = shutil.which("systemctl")
+    if systemctl:
+        return [systemctl, "reboot" if action == "reboot" else "poweroff"]
+    shutdown = shutil.which("shutdown")
+    if shutdown:
+        return [shutdown, "-r" if action == "reboot" else "-h", "now"]
+    return None
+
+
+def _run_host_power(action: str) -> None:
+    """Run the host reboot/poweroff command (blocking helper)."""
+    cmd = _host_power_command(action)
+    if cmd is None:
+        log.warning("Host %s requested but no systemctl/shutdown command was found", action)
+        return
+    subprocess.run(cmd, check=False, timeout=30)
 
 SAFE_SPECIAL_NAMESPACES = {
     "mainsail",
@@ -125,6 +150,7 @@ class MoonrakerServer:
         self._bg_tasks: set[asyncio.Task] = set()
         bridge.on_gcode_response = self.emit_gcode_response
         bridge.on_files_changed = self.notify_files_changed
+        bridge.on_klippy_restart = self.schedule_klippy_restart
         # Emulated Moonraker components configured in per-printer moonraker.conf.
         self._conf_path = moonraker_conf_path(bridge.config.id)
         # Optional upstream moonraker-telegram-bot config, editable from the web UI.
@@ -367,6 +393,55 @@ class MoonrakerServer:
             },
         )
 
+    def schedule_klippy_restart(self, firmware: bool = False) -> None:
+        """Emulate a Klipper / firmware restart cycle for Mainsail/Fluidd and bots."""
+        async def _restart() -> None:
+            self.emit_notification("notify_klippy_disconnected")
+            await asyncio.sleep(0.5)
+            bridge = self.bridge
+            log.info(
+                "[%s] %s restart: refreshing limits and printer state",
+                bridge.config.id,
+                "firmware" if firmware else "klipper",
+            )
+            bridge._reload_limits(force=True)
+            if not bridge.client.connected:
+                try:
+                    await bridge.client.connect()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("[%s] reconnect after restart failed: %s", bridge.config.id, e)
+            self.emit_notification("notify_klippy_ready")
+            bridge._notify()
+            self.schedule_push()
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(_restart())
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+
+    def schedule_host_power(self, action: str) -> None:
+        """Schedule host reboot/poweroff after the JSON-RPC reply is sent."""
+        if _host_power_command(action) is None:
+            raise RpcError(400, "Host reboot/shutdown is not available on this system")
+
+        async def _power() -> None:
+            await asyncio.sleep(HOST_POWER_DELAY)
+            try:
+                await asyncio.to_thread(_run_host_power, action)
+            except Exception as e:  # noqa: BLE001
+                log.warning("[%s] host %s failed: %s", self.bridge.config.id, action, e)
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(_power())
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+
     def schedule_push(self) -> None:
         if self._push_event is not None and self.clients:
             self._push_event.set()
@@ -605,6 +680,7 @@ class MoonrakerServer:
                 raise RpcError(400, str(e)) from e
             return "ok"
         if method in ("printer.restart", "printer.firmware_restart"):
+            self.schedule_klippy_restart(firmware=method == "printer.firmware_restart")
             return "ok"
         if method == "printer.query_endstops.status":
             return {"x": "open", "y": "open", "z": "open"}
@@ -827,9 +903,17 @@ class MoonrakerServer:
         ):
             raise RpcError(400, "Updates are managed on the Kobra X Mainsail and Fluidd host, not via Moonraker")
         if method in ("machine.services.restart", "machine.services.start", "machine.services.stop"):
+            service = str(params.get("service") or "").strip().lower()
+            if method == "machine.services.restart":
+                if service in ("klipper", "klippy"):
+                    self.schedule_klippy_restart()
+                elif service == "moonraker":
+                    await self.reload_components()
             return "ok"
         if method in ("machine.reboot", "machine.shutdown"):
-            raise RpcError(400, "Not supported by Kobra X Mainsail and Fluidd")
+            action = "reboot" if method == "machine.reboot" else "poweroff"
+            self.schedule_host_power(action)
+            return "ok"
         if method == "machine.proc_stats":
             now = time.time()
             return {
