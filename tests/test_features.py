@@ -870,7 +870,7 @@ async def test_printer_cfg_limits_enforced(tmp_path, monkeypatch):
                 assert r.status == 200
                 assert "position_max: 260" in await r.text()
             listing = await server._files_get_directory({"root": "config"})
-            assert [f["filename"] for f in listing["files"]] == ["printer.cfg"]
+            assert [f["filename"] for f in listing["files"]] == ["printer.cfg", "moonraker.conf"]
 
             # Edit the file: values take effect without restarting the bridge.
             cfg_path.write_text(
@@ -1111,6 +1111,74 @@ async def test_spoolman_component_emulation(tmp_path, monkeypatch):
                     assert r.status == 400
     finally:
         await fake_spoolman.stop()
+
+
+@pytest.mark.asyncio
+async def test_config_files_visible_and_editable(tmp_path, monkeypatch):
+    async with stack(tmp_path, monkeypatch) as (fake, bridge, server, store, base):
+        async with aiohttp.ClientSession() as s:
+            # Config root lists printer.cfg and moonraker.conf for Mainsail/Fluidd.
+            async with s.get(base + "/server/files/list?root=config") as r:
+                entries = (await r.json())["result"]
+            assert [e["path"] for e in entries] == ["printer.cfg", "moonraker.conf"]
+
+            async with s.get(base + "/server/files/config/printer.cfg") as r:
+                assert r.status == 200
+                assert "max_temp" in await r.text()
+            async with s.get(base + "/server/files/config/moonraker.conf") as r:
+                assert r.status == 200
+                assert "[telegram]" in await r.text()
+
+            async with s.ws_connect(base + "/websocket") as ws:
+                msg, _ = await rpc(ws, 1, "server.files.get_directory", {"path": "config"})
+                names = [f["filename"] for f in msg["result"]["files"]]
+                assert names == ["printer.cfg", "moonraker.conf"]
+                msg, _ = await rpc(ws, 2, "server.files.roots", {})
+                assert any(root["name"] == "config" for root in msg["result"])
+
+            # Saving from the Mainsail/Fluidd editor uses root=config + path="".
+            new_conf = "[telegram]\n# empty\n[spoolman]\n[test_section]\nvalue: 1\n"
+            form = aiohttp.FormData()
+            form.add_field("file", new_conf, filename="moonraker.conf", content_type="text/plain")
+            form.add_field("root", "config")
+            form.add_field("path", "")
+            async with s.post(base + "/server/files/upload", data=form) as r:
+                assert r.status == 201, await r.text()
+                body = await r.json()
+                assert body["item"] == {"path": "moonraker.conf", "root": "config"}
+            assert server._conf_path.read_text(encoding="utf-8") == new_conf
+            assert server._conf_path.stat().st_mode & 0o777 == 0o600
+
+            # "Save & Restart" calls server.restart; reload moonraker.conf in place.
+            async with s.ws_connect(base + "/websocket") as ws:
+                msg, _ = await rpc(ws, 3, "server.restart", {})
+                assert msg["result"] == "ok"
+            assert server._conf["test_section"]["value"] == "1"
+
+            # printer.cfg can also be saved with its normal 0644 permissions.
+            printer_text = bridge._printer_cfg_path.read_text(encoding="utf-8")
+            form = aiohttp.FormData()
+            form.add_field("file", printer_text, filename="printer.cfg", content_type="text/plain")
+            form.add_field("root", "config")
+            form.add_field("path", "")
+            async with s.post(base + "/server/files/upload", data=form) as r:
+                assert r.status == 201, await r.text()
+            assert bridge._printer_cfg_path.read_text(encoding="utf-8") == printer_text
+            assert bridge._printer_cfg_path.stat().st_mode & 0o777 == 0o644
+
+            # Arbitrary config files and subdirectories are rejected.
+            form = aiohttp.FormData()
+            form.add_field("file", "x", filename="evil.cfg", content_type="text/plain")
+            form.add_field("root", "config")
+            form.add_field("path", "")
+            async with s.post(base + "/server/files/upload", data=form) as r:
+                assert r.status == 400
+            form = aiohttp.FormData()
+            form.add_field("file", "x", filename="moonraker.conf", content_type="text/plain")
+            form.add_field("root", "config")
+            form.add_field("path", "../printers")
+            async with s.post(base + "/server/files/upload", data=form) as r:
+                assert r.status == 400
 
 
 @pytest.mark.asyncio

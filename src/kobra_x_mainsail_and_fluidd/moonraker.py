@@ -131,26 +131,50 @@ class MoonrakerServer:
             ensure_moonraker_conf(self._conf_path)
         except OSError as e:
             log.warning("[%s] cannot create %s: %s", bridge.config.id, self._conf_path, e)
-        self._conf = load_moonraker_conf(self._conf_path)
+        self._conf: dict[str, dict[str, str]] = {}
         self.spoolman: SpoolmanComponent | None = None
+        self.telegram: TelegramBot | None = None
+        self._load_components()
+
+    def _load_components(self) -> None:
+        """Read moonraker.conf and instantiate the emulated components."""
+        self._conf = load_moonraker_conf(self._conf_path)
+        self.spoolman = None
         spoolman_conf = self._conf.get("spoolman") or {}
         if str(spoolman_conf.get("server") or "").strip():
             try:
                 self.spoolman = SpoolmanComponent(self, spoolman_conf)
                 log.info(
                     "[%s] Spoolman component enabled (%s)",
-                    bridge.config.id,
+                    self.bridge.config.id,
                     self.spoolman.api_url,
                 )
             except Exception as e:  # noqa: BLE001
-                log.warning("[%s] invalid [spoolman] config: %s", bridge.config.id, e)
-        self.telegram: TelegramBot | None = None
+                log.warning("[%s] invalid [spoolman] config: %s", self.bridge.config.id, e)
+        self.telegram = None
         telegram_conf = self._conf.get("telegram") or {}
         if (
             str(telegram_conf.get("token") or "").strip()
             and str(telegram_conf.get("chat_id") or telegram_conf.get("chat_ids") or "").strip()
         ):
-            self.telegram = TelegramBot(self, telegram_conf)
+            try:
+                self.telegram = TelegramBot(self, telegram_conf)
+            except Exception as e:  # noqa: BLE001
+                log.warning("[%s] invalid [telegram] config: %s", self.bridge.config.id, e)
+
+    async def reload_components(self) -> None:
+        """Apply moonraker.conf changes without restarting the bridge process."""
+        if self.telegram is not None:
+            await self.telegram.stop()
+            self.telegram = None
+        if self.spoolman is not None:
+            await self.spoolman.stop()
+            self.spoolman = None
+        self._load_components()
+        if self.spoolman is not None:
+            await self.spoolman.start()
+        if self.telegram is not None:
+            await self.telegram.start()
 
     def extra_components(self) -> list[str]:
         comps: list[str] = []
@@ -584,7 +608,11 @@ class MoonrakerServer:
             return {"x": "open", "y": "open", "z": "open"}
         if method == "server.files.list":
             root = str(params.get("root") or "gcodes")
-            files = b.gcode.list(root)
+            files = (
+                self._config_list_entries()
+                if root == "config"
+                else b.gcode.list(root)
+            )
             if root == "gcodes" and b.s.connected:
                 entries = await b.remote_list("") or []
                 for entry in entries:
@@ -601,6 +629,12 @@ class MoonrakerServer:
             return files
         if method == "server.files.roots":
             st = shutil.disk_usage(str(b.gcode.root))
+            cfg_dir = b._printer_cfg_path.parent
+            try:
+                cst = shutil.disk_usage(str(cfg_dir if cfg_dir.exists() else self.data_dir))
+                cfg_capacity, cfg_used = cst.total, cst.used
+            except OSError:
+                cfg_capacity, cfg_used = 0, 0
             return [
                 {
                     "name": "gcodes",
@@ -608,7 +642,14 @@ class MoonrakerServer:
                     "path": str(b.gcode.root),
                     "capacity": st.total,
                     "used": st.used,
-                }
+                },
+                {
+                    "name": "config",
+                    "permissions": "rw",
+                    "path": str(cfg_dir),
+                    "capacity": cfg_capacity,
+                    "used": cfg_used,
+                },
             ]
         if method == "server.files.metadata" or method == "server.files.metascan":
             name = str(params.get("filename") or "")
@@ -762,6 +803,7 @@ class MoonrakerServer:
         if method == "server.analysis.status":
             return {"status": "idle"}
         if method == "server.restart":
+            await self.reload_components()
             return "ok"
         if method == "server.extension.list":
             return {"extensions": []}
@@ -892,12 +934,34 @@ class MoonrakerServer:
             "queue_state": "ready",
         }
 
+    def _config_list_entries(self) -> list[dict[str, Any]]:
+        entries: list[dict[str, Any]] = []
+        for path in (self.bridge._printer_cfg_path, self._conf_path):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            entries.append(
+                {
+                    "path": path.name,
+                    "modified": st.st_mtime,
+                    "size": st.st_size,
+                    "permissions": "rw",
+                    "type": "file",
+                    "root": "config",
+                }
+            )
+        return entries
+
     async def _files_get_directory(self, params: dict[str, Any]) -> dict[str, Any]:
         b = self.bridge
         raw_path = str(params.get("path") or "").strip("/")
         root = str(params.get("root") or "gcodes")
         path = ""
-        if raw_path == "gcodes" or raw_path.startswith("gcodes/"):
+        if raw_path == "config" or raw_path.startswith("config/"):
+            root = "config"
+            path = raw_path[len("config") :].strip("/")
+        elif raw_path == "gcodes" or raw_path.startswith("gcodes/"):
             root = "gcodes"
             path = raw_path[len("gcodes") :].strip("/")
         elif raw_path:
@@ -909,18 +973,19 @@ class MoonrakerServer:
         if root == "config":
             cfg_dir = b._printer_cfg_path.parent
             cfg_files: list[dict[str, Any]] = []
-            try:
-                st = b._printer_cfg_path.stat()
-                cfg_files.append(
-                    {
-                        "filename": b._printer_cfg_path.name,
-                        "modified": st.st_mtime,
-                        "size": st.st_size,
-                        "permissions": "rw",
-                    }
-                )
-            except OSError:
-                pass
+            for cfg_path in (b._printer_cfg_path, self._conf_path):
+                try:
+                    st = cfg_path.stat()
+                    cfg_files.append(
+                        {
+                            "filename": cfg_path.name,
+                            "modified": st.st_mtime,
+                            "size": st.st_size,
+                            "permissions": "rw",
+                        }
+                    )
+                except OSError:
+                    pass
             try:
                 st_disk = shutil.disk_usage(str(cfg_dir if cfg_dir.exists() else self.data_dir))
                 disk = {"total": st_disk.total, "used": st_disk.used, "free": st_disk.free}
@@ -1169,6 +1234,8 @@ class MoonrakerServer:
 
         async def files_list(request):
             root = request.query.get("root", "gcodes")
+            if root == "config":
+                return web.json_response({"result": self._config_list_entries()})
             return web.json_response({"result": self.bridge.gcode.list(root)})
 
         async def files_metadata(request):
@@ -1233,21 +1300,18 @@ class MoonrakerServer:
                 return web.json_response({})
             if tail in ("klippy.log", "moonraker.log"):
                 return web.Response(text=f"Kobra X Mainsail and Fluidd log: {self.data_dir / 'bridge.log'}\n")
-            if tail == self.bridge._printer_cfg_path.name:
-                path = self.bridge._printer_cfg_path
-                if path.is_file():
-                    resp = web.FileResponse(path)
-                    resp.headers["Cache-Control"] = "no-cache"
-                    return resp
+            config_files = {
+                self.bridge._printer_cfg_path.name: self.bridge._printer_cfg_path,
+                self._conf_path.name: self._conf_path,
+            }
+            path = config_files.get(tail)
+            if path is not None and path.is_file():
+                resp = web.FileResponse(path)
+                resp.headers["Cache-Control"] = "no-cache"
+                return resp
             raise web.HTTPNotFound()
 
         async def file_upload(request):
-            if not self.bridge.client.connected:
-                # Allow saving to the local library while offline? Match Kobralink: refuse.
-                return web.json_response(
-                    {"error": "Printer is offline: cannot send the file to the printer"},
-                    status=503,
-                )
             filename = ""
             dest_dir = ""
             data_bytes = b""
@@ -1281,8 +1345,50 @@ class MoonrakerServer:
                 return web.json_response({"error": f"Invalid multipart upload: {e}"}, status=400)
             if not filename or not data_bytes:
                 return web.json_response({"error": "No file received"}, status=400)
+            if root == "config":
+                clean_dir = dest_dir.strip("/")
+                if clean_dir not in ("", "config"):
+                    return web.json_response(
+                        {"error": "Only top-level config files can be edited"}, status=400
+                    )
+                config_files = {
+                    self.bridge._printer_cfg_path.name: (self.bridge._printer_cfg_path, 0o644),
+                    self._conf_path.name: (self._conf_path, 0o600),
+                }
+                entry = config_files.get(filename)
+                if entry is None:
+                    return web.json_response(
+                        {"error": "Only printer.cfg and moonraker.conf can be edited"}, status=400
+                    )
+                target, mode = entry
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    fd, tmp = tempfile.mkstemp(prefix=".cfg-upload-", dir=str(target.parent))
+                    try:
+                        with os.fdopen(fd, "wb") as f:
+                            f.write(data_bytes)
+                        os.chmod(tmp, mode)
+                        os.replace(tmp, target)
+                    finally:
+                        try:
+                            os.unlink(tmp)
+                        except FileNotFoundError:
+                            pass
+                except OSError as e:
+                    return web.json_response({"error": f"Cannot save {filename}: {e}"}, status=500)
+                item = {"path": filename, "root": "config"}
+                return web.json_response(
+                    {"item": item, "action": "create_file", "done": True, "result": {"item": item, "action": "create_file"}},
+                    status=201,
+                )
+            if not self.bridge.client.connected:
+                # Allow saving to the local library while offline? Match Kobralink: refuse.
+                return web.json_response(
+                    {"error": "Printer is offline: cannot send the file to the printer"},
+                    status=503,
+                )
             if root != "gcodes":
-                return web.json_response({"error": "Only root=gcodes is supported"}, status=400)
+                return web.json_response({"error": "Only root=gcodes or config is supported"}, status=400)
             combined = f"{dest_dir.rstrip('/')}/{filename}" if dest_dir.strip("/") else filename
             try:
                 rel = sanitize_relpath(combined)

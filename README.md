@@ -74,6 +74,10 @@ at the same time on different ports.
       `/resume`, `/cancel` (with confirmation), `/photo` (camera snapshot), `/help`. Set
       `proxy` to an HTTP proxy URL (or `KOBRA_TELEGRAM_PROXY` in the environment) if
       `api.telegram.org` is blocked on the server.
+
+    Both `printer.cfg` and `moonraker.conf` are listed in the Mainsail/Fluidd **Config Files**
+    editor. Saving `moonraker.conf` and choosing **Save & Restart** reloads the emulated
+    Moonraker components (Spoolman/Telegram) without restarting the printer bridge.
 - **One interface for all printers**: each printer gets its own port; the active UI (Mainsail
   or Fluidd) is served on the same port, so the web UI and the Moonraker API share one origin
   without CORS or a proxy.

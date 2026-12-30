@@ -14,8 +14,9 @@ that kobra-x-mainsail-and-fluidd emulates:
     proxy: http://127.0.0.1:1081   # optional HTTP proxy
 
 The file lives next to ``printer.cfg`` at
-``~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/moonraker.conf`` and is read
-when the bridge starts.
+``~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/moonraker.conf``.  It is read
+when the bridge starts and reloaded (without restarting the bridge) when Mainsail/Fluidd
+saves the file with "Save & Restart" (``server.restart``).
 """
 
 from __future__ import annotations
