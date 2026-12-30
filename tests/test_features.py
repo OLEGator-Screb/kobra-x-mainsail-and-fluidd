@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import socket
 
 import aiohttp
@@ -1236,6 +1237,44 @@ async def test_config_files_visible_and_editable(tmp_path, monkeypatch):
             form.add_field("path", "../printers")
             async with s.post(base + "/server/files/upload", data=form) as r:
                 assert r.status == 400
+
+
+@pytest.mark.asyncio
+async def test_upstream_telegram_conf_visible_and_editable(tmp_path, monkeypatch):
+    async with stack(tmp_path, monkeypatch) as (fake, bridge, server, store, base):
+        cfg_dir = bridge._printer_cfg_path.parent
+        bot_dir = tmp_path / "bot-config"
+        bot_dir.mkdir()
+        real_conf = bot_dir / "telegram.conf"
+        real_conf.write_text("[bot]\nbot_token: old\n", encoding="utf-8")
+        os.chmod(real_conf, 0o600)
+        link = cfg_dir / "telegram.conf"
+        link.symlink_to(real_conf)
+
+        async with aiohttp.ClientSession() as s:
+            async with s.get(base + "/server/files/list?root=config") as r:
+                entries = (await r.json())["result"]
+            assert [e["path"] for e in entries] == [
+                "printer.cfg",
+                "moonraker.conf",
+                "telegram.conf",
+            ]
+            async with s.get(base + "/server/files/config/telegram.conf") as r:
+                assert r.status == 200
+                assert "bot_token: old" in await r.text()
+
+            new_conf = "[bot]\nbot_token: new\n"
+            form = aiohttp.FormData()
+            form.add_field("file", new_conf, filename="telegram.conf", content_type="text/plain")
+            form.add_field("root", "config")
+            form.add_field("path", "")
+            async with s.post(base + "/server/files/upload", data=form) as r:
+                assert r.status == 201, await r.text()
+
+            # Saving edits updates the symlink target, keeps the link intact and mode 0600.
+            assert link.is_symlink()
+            assert real_conf.read_text(encoding="utf-8") == new_conf
+            assert real_conf.stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.asyncio

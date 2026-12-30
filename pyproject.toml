@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kobra-x-mainsail-and-fluidd"
-version = "0.1.1"
+version = "0.1.2"
 description = "KIAUH-style TUI + Moonraker bridge for Anycubic Kobra printers with Mainsail/Fluidd"
 readme = "README.md"
 requires-python = ">=3.10"

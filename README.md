@@ -82,7 +82,10 @@ at the same time on different ports.
 
     Both `printer.cfg` and `moonraker.conf` are listed in the Mainsail/Fluidd **Config Files**
     editor. Saving `moonraker.conf` and choosing **Save & Restart** reloads the emulated
-    Moonraker components (Spoolman/Telegram) without restarting the printer bridge.
+    Moonraker components (Spoolman/Telegram) without restarting the printer bridge. For the
+    upstream `moonraker-telegram-bot`, place its `telegram.conf` next to `printer.cfg` (or
+    symlink it there); it appears in the same **Config Files** editor and is saved with mode
+    `0600`. Restart the bot after editing so it reloads the file.
 - **One interface for all printers**: each printer gets its own port; the active UI (Mainsail
   or Fluidd) is served on the same port, so the web UI and the Moonraker API share one origin
   without CORS or a proxy.

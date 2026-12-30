@@ -31,7 +31,7 @@ from .printer import (
     PrinterBridge,
     local_ip_for,
 )
-from .config import moonraker_conf_path, ui_dir
+from .config import moonraker_conf_path, telegram_conf_path, ui_dir
 from .moonraker_conf import ensure_moonraker_conf, load_moonraker_conf
 from .spoolman import SpoolmanComponent
 from .telegram_bot import TelegramBot
@@ -127,6 +127,8 @@ class MoonrakerServer:
         bridge.on_files_changed = self.notify_files_changed
         # Emulated Moonraker components configured in per-printer moonraker.conf.
         self._conf_path = moonraker_conf_path(bridge.config.id)
+        # Optional upstream moonraker-telegram-bot config, editable from the web UI.
+        self._telegram_conf_path = telegram_conf_path(bridge.config.id)
         try:
             ensure_moonraker_conf(self._conf_path)
         except OSError as e:
@@ -934,16 +936,27 @@ class MoonrakerServer:
             "queue_state": "ready",
         }
 
+    def _editable_config_files(self) -> dict[str, tuple[Path, int]]:
+        """Config files exposed in the Mainsail/Fluidd Config Files editor."""
+        files: dict[str, tuple[Path, int]] = {
+            self.bridge._printer_cfg_path.name: (self.bridge._printer_cfg_path, 0o644),
+            self._conf_path.name: (self._conf_path, 0o600),
+        }
+        telegram_conf = self._telegram_conf_path
+        if telegram_conf.exists():
+            files[telegram_conf.name] = (telegram_conf, 0o600)
+        return files
+
     def _config_list_entries(self) -> list[dict[str, Any]]:
         entries: list[dict[str, Any]] = []
-        for path in (self.bridge._printer_cfg_path, self._conf_path):
+        for name, (path, _mode) in self._editable_config_files().items():
             try:
                 st = path.stat()
             except OSError:
                 continue
             entries.append(
                 {
-                    "path": path.name,
+                    "path": name,
                     "modified": st.st_mtime,
                     "size": st.st_size,
                     "permissions": "rw",
@@ -973,12 +986,12 @@ class MoonrakerServer:
         if root == "config":
             cfg_dir = b._printer_cfg_path.parent
             cfg_files: list[dict[str, Any]] = []
-            for cfg_path in (b._printer_cfg_path, self._conf_path):
+            for name, (cfg_path, _mode) in self._editable_config_files().items():
                 try:
                     st = cfg_path.stat()
                     cfg_files.append(
                         {
-                            "filename": cfg_path.name,
+                            "filename": name,
                             "modified": st.st_mtime,
                             "size": st.st_size,
                             "permissions": "rw",
@@ -1302,8 +1315,7 @@ class MoonrakerServer:
             if tail in ("klippy.log", "moonraker.log"):
                 return web.Response(text=f"Kobra X Mainsail and Fluidd log: {self.data_dir / 'bridge.log'}\n")
             config_files = {
-                self.bridge._printer_cfg_path.name: self.bridge._printer_cfg_path,
-                self._conf_path.name: self._conf_path,
+                name: path for name, (path, _mode) in self._editable_config_files().items()
             }
             path = config_files.get(tail)
             if path is not None and path.is_file():
@@ -1352,24 +1364,39 @@ class MoonrakerServer:
                     return web.json_response(
                         {"error": "Only top-level config files can be edited"}, status=400
                     )
-                config_files = {
-                    self.bridge._printer_cfg_path.name: (self.bridge._printer_cfg_path, 0o644),
-                    self._conf_path.name: (self._conf_path, 0o600),
-                }
+                config_files = self._editable_config_files()
                 entry = config_files.get(filename)
                 if entry is None:
                     return web.json_response(
-                        {"error": "Only printer.cfg and moonraker.conf can be edited"}, status=400
+                        {
+                            "error": "Only printer.cfg, moonraker.conf and telegram.conf can be edited"
+                        },
+                        status=400,
                     )
                 target, mode = entry
                 try:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    fd, tmp = tempfile.mkstemp(prefix=".cfg-upload-", dir=str(target.parent))
+                    # Follow a symlink (for example telegram.conf -> upstream bot config)
+                    # so saving edits updates the real file and keeps the link intact.
+                    real_target = target.resolve()
+                    owner: tuple[int, int] | None = None
+                    try:
+                        st_target = real_target.stat()
+                        owner = (st_target.st_uid, st_target.st_gid)
+                    except OSError:
+                        owner = None
+                    real_target.parent.mkdir(parents=True, exist_ok=True)
+                    fd, tmp = tempfile.mkstemp(prefix=".cfg-upload-", dir=str(real_target.parent))
                     try:
                         with os.fdopen(fd, "wb") as f:
                             f.write(data_bytes)
                         os.chmod(tmp, mode)
-                        os.replace(tmp, target)
+                        if owner is not None and hasattr(os, "chown"):
+                            try:
+                                os.chown(tmp, owner[0], owner[1])
+                            except OSError:
+                                pass
+                        os.replace(tmp, real_target)
                     finally:
                         try:
                             os.unlink(tmp)

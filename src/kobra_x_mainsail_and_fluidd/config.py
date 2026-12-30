@@ -42,6 +42,15 @@ def moonraker_conf_path(printer_id: str) -> Path:
     return config_dir() / "printers" / printer_id / "moonraker.conf"
 
 
+def telegram_conf_path(printer_id: str) -> Path:
+    """Optional per-printer ``telegram.conf`` for upstream moonraker-telegram-bot.
+
+    When present (a regular file or a symlink to the bot's config), it is exposed in
+    the Mainsail/Fluidd Config Files editor next to ``printer.cfg`` and ``moonraker.conf``.
+    """
+    return config_dir() / "printers" / printer_id / "telegram.conf"
+
+
 def data_dir() -> Path:
     override = os.environ.get("KOBRA_DATA_DIR")
     if override:
