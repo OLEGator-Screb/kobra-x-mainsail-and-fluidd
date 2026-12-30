@@ -1,87 +1,84 @@
 # Kobra X Mainsail and Fluidd
 
-**KIAUH-подобный TUI-скрипт + эмулятор Moonraker для принтеров Anycubic Kobra.**
-Ставит **настоящие Mainsail или Fluidd** из их оригинальных GitHub-релизов на домашний
-сервер (Linux/мини-ПК/Raspberry Pi) и управляет принтерами Anycubic Kobra (Kobra X,
-Kobra 4 и др.) из этих веб-интерфейсов, OrcaSlicer и любого Moonraker-клиента — без
-Klipper, без перепрошивки и без Raspberry Pi внутри принтера.
+**A KIAUH-style TUI + Moonraker emulator for Anycubic Kobra printers.**
+Installs the **real Mainsail or Fluidd** from their official GitHub releases onto a home
+server (Linux / mini-PC / Raspberry Pi) and lets you control Anycubic Kobra printers (Kobra X,
+Kobra 4, etc.) from those web UIs, OrcaSlicer and any Moonraker client — with no Klipper, no
+reflashing and no Raspberry Pi inside the printer.
 
-Протокол принтера реализован по исследованию проекта
-[NatHacks/Kobralink](https://github.com/nathacks/Kobralink). Подробный конспект протокола:
-[docs/PROTOCOL.md](docs/PROTOCOL.md).
+Protocol reference: [NatHacks/Kobralink](https://github.com/nathacks/Kobralink).
 
-## Скриншоты
+## Screenshots
 
-Mainsail (оригинальный релиз) с живым Anycubic Kobra X, подключённым через мост: состояние
-печати, температуры, веб-камера, консоль и файлы с принтера в папке `printer/`.
+Mainsail (official release) with a live Anycubic Kobra X connected through the bridge: print
+state, temperatures, webcam, console and the printer's own files in the `printer/` folder.
 
-![Mainsail — панель управления и веб-камера](docs/screenshots/mainsail-dashboard.png)
+![Mainsail dashboard with webcam](docs/screenshots/mainsail-dashboard.png)
 
-![Mainsail — файлы G-code и папка printer с файлами принтера](docs/screenshots/mainsail-files.png)
+![Mainsail G-code files and the printer folder](docs/screenshots/mainsail-files.png)
 
-Так же работает и Fluidd — оба UI устанавливаются из оригинальных релизов и могут
-одновременно работать на разных портах.
+Fluidd works the same way — both UIs are installed from their official releases and can run
+at the same time on different ports.
 
-## Что умеет
+## Features
 
-- **TUI в стиле KIAUH**: установка/обновление Mainsail и Fluidd, добавление принтеров по IP,
-  управление сервисом, просмотр логов, systemd-юнит. Работает по SSH в любом терминале.
-- **Установка Mainsail/Fluidd из оригинальных репозиториев**:
+- **KIAUH-style TUI**: install/update Mainsail and Fluidd, add printers by IP, manage the
+  service, view logs, install a systemd unit. Works over SSH in any terminal.
+- **Mainsail/Fluidd from their official repositories**:
   - Mainsail — `https://github.com/mainsail-crew/mainsail/releases` (`mainsail.zip`)
   - Fluidd — `https://github.com/fluidd-core/fluidd/releases` (`fluidd.zip`)
-  Скачивается последний релиз (или указанная версия), проверяется ZIP, распаковывается в
+  Downloads the latest release (or a specific version), validates the ZIP and unpacks it to
   `~/.local/share/kobra-x-mainsail-and-fluidd/ui/<ui>`.
-- **Автоопределение принтера по IP**: запрашивает `/info` → `/ctrl`, расшифровывает
-  AES-128-CBC учётные данные MQTT (нужно только включить LAN mode на принтере).
-- **Эмуляция Moonraker** на каждый принтер (HTTP + WebSocket JSON-RPC, порты `7125`, `7126`, …):
-  - температуры, целевые температуры, вентилятор, скорость, позиция, слои, прогресс;
-  - pause / resume / cancel, старт печати, загрузка G-code, библиотека файлов с
-    метаданными и миниатюрами из G-code;
-  - история печати, база настроек Mainsail/Fluidd (`server.database.*`), job queue;
-  - `configfile` с макросами `PAUSE`, `RESUME`, `CANCEL_PRINT`;
-  - слоты ACE/toolhead в виде объекта `mmu` (видно в Mainsail/Fluidd);
-  - подсветка камеры/камеры принтера как `output_pin kobra_light` — в Mainsail
-    (раздел *Miscellaneous*) и Fluidd (*Вентиляторы и выходы*) появляется переключатель
-    «Kobra Light», отправляющий `SET_PIN PIN=kobra_light VALUE=0|1`;
-  - веб-камера: RTSP/FLV принтера → MJPEG (`/camera/stream`, `/camera/snapshot`) через `ffmpeg`
-    (поддерживаются FFmpeg 4–9, включая удалённый в 9-й версии `-vsync`);
-  - gcode-скрипты, которые шлют Mainsail/Fluidd: `M104/M109/M140/M190`, `M106/M107`,
-    `M220`, `SET_HEATER_TEMPERATURE`, `SET_FAN_SPEED`, `G28`, `G90/G91`, `G0/G1`, `M84` и др.;
-  - **лимиты в `printer.cfg`**: у каждого принтера есть Klipper-подобный файл
-    `~/.config/kobra-x-mainsail-and-fluidd/printers/<id>/printer.cfg` с размерами стола (`[stepper_x|y|z]`
-    `position_min/position_max`), максимальными температурами (`[extruder] max_temp`,
-    `[heater_bed] max_temp`) и параметрами `[printer]` (`max_velocity/max_accel` для
-    `configfile`). Мост отклоняет перемещения за пределы и нагрев выше максимума
-    (например, `G1 X700` или `M140 S700`), а изменения файла подхватываются без
-    перезапуска.
-  - **эмуляция компонентов Moonraker** (`moonraker.conf` рядом с `printer.cfg`):
-    - **Spoolman**: секция `[spoolman] server: http://127.0.0.1:7912` — мост отдаёт
-      `server.spoolman.*` (`status`, `spool_id`/`post_spool_id`, `proxy`), уведомления
-      `notify_spoolman_status_changed` / `notify_active_spool_set` и списывает расход
-      филамента (`supplies_usage`) в выбранную катушку. В Mainsail/Fluidd появляется
-      панель Spoolman; сам сервер Spoolman запускается отдельно (Docker/systemd).
-    - **Telegram-бот**: секция `[telegram] token: ...`, `chat_id: ...` — встроенный бот
-      на long polling через `aiohttp` (без новых зависимостей): уведомления о старте,
-      паузе, завершении, отмене, ошибке и потере связи; команды `/status`, `/pause`,
-      `/resume`, `/cancel` (с подтверждением), `/photo` (снимок камеры), `/help`.
-- **Один интерфейс на все принтеры**: каждый принтер получает свой порт; на этом же порту
-  отдаётся активный UI (Mainsail или Fluidd), поэтому веб-интерфейс и Moonraker API
-  работают на одном origin без CORS и прокси.
-- **OrcaSlicer**: тип подключения Moonraker, хост `http://<ip-сервера>:<порт-принтера>`.
-- **Fake-принтер** для проверки без железа: `kobra-x-mainsail-and-fluidd fake-printer`.
+- **Printer auto-detection by IP**: queries `/info` → `/ctrl` and decrypts the AES-128-CBC
+  MQTT credentials (just enable LAN mode on the printer).
+- **Moonraker emulation** per printer (HTTP + WebSocket JSON-RPC, ports `7125`, `7126`, …):
+  - temperatures, target temperatures, fan, speed, position, layers, progress;
+  - pause / resume / cancel, print start, G-code upload, file library with metadata and
+    thumbnails extracted from G-code;
+  - print history, Mainsail/Fluidd settings database (`server.database.*`), job queue;
+  - `configfile` with `PAUSE`, `RESUME`, `CANCEL_PRINT` macros;
+  - ACE/toolhead slots exposed as an `mmu` object (visible in Mainsail/Fluidd);
+  - printer camera light as `output_pin kobra_light` — Mainsail (*Miscellaneous*) and Fluidd
+    (*Fans and outputs*) show a **Kobra Light** switch that sends
+    `SET_PIN PIN=kobra_light VALUE=0|1`;
+  - webcam: printer RTSP/FLV → MJPEG (`/camera/stream`, `/camera/snapshot`) via `ffmpeg`
+    (FFmpeg 4–9 supported, including `-vsync` which was removed in FFmpeg 9);
+  - G-code scripts sent by Mainsail/Fluidd: `M104/M109/M140/M190`, `M106/M107`, `M220`,
+    `SET_HEATER_TEMPERATURE`, `SET_FAN_SPEED`, `G28`, `G90/G91`, `G0/G1`, `M84` and more;
+  - **limits in `printer.cfg`**: every printer has a Klipper-like
+    `~/.config/kobra-x-mainsail-and-fluidd/printers/<id>/printer.cfg` with bed size
+    (`[stepper_x|y|z] position_min/position_max`), maximum temperatures (`[extruder] max_temp`,
+    `[heater_bed] max_temp`) and `[printer]` parameters (`max_velocity/max_accel` for
+    `configfile`). The bridge rejects out-of-range moves and overheating (for example
+    `G1 X700` or `M140 S700`), and file changes are picked up without a restart;
+  - **Moonraker component emulation** (`moonraker.conf` next to `printer.cfg`):
+    - **Spoolman**: `[spoolman] server: http://127.0.0.1:7912` — the bridge exposes
+      `server.spoolman.*` (`status`, `spool_id`/`post_spool_id`, `proxy`), sends
+      `notify_spoolman_status_changed` / `notify_active_spool_set` and deducts filament usage
+      (`supplies_usage`) from the selected spool. The Spoolman panel appears in
+      Mainsail/Fluidd; the Spoolman server itself runs separately (Docker/systemd);
+    - **Telegram bot**: `[telegram] token: ...`, `chat_id: ...` — a built-in long-polling bot
+      on `aiohttp` (no extra dependencies): notifications on print start, pause, finish,
+      cancel, error and connection loss; commands `/status`, `/pause`, `/resume`, `/cancel`
+      (with confirmation), `/photo` (camera snapshot), `/help`.
+- **One interface for all printers**: each printer gets its own port; the active UI (Mainsail
+  or Fluidd) is served on the same port, so the web UI and the Moonraker API share one origin
+  without CORS or a proxy.
+- **OrcaSlicer**: connection type Moonraker, host `http://<server-ip>:<printer-port>`.
+- **Fake printer** for hardware-free testing: `kobra-x-mainsail-and-fluidd fake-printer`.
 
-Проверено в headless Chromium: реальные сборки Mainsail v2.20.0 и Fluidd v1.39.0
-загружаются, показывают живое состояние печати, файлы с метаданными/миниатюрами, историю,
-макросы, температуры и принимают загрузку файлов.
+Verified in headless Chromium: official Mainsail v2.20.0 and Fluidd v1.39.0 builds load, show
+live print state, files with metadata/thumbnails, history, macros and temperatures, and accept
+file uploads.
 
-## Установка
+## Installation
 
-Требования: Linux, Python 3.10+ с модулем `venv` (в Debian/Ubuntu ставится отдельным
-пакетом `python3.X-venv`, например `sudo apt install python3.13-venv`), `ffmpeg`
-(опционально, для камеры: `sudo apt install ffmpeg`), доступ к GitHub (для скачивания
-Mainsail/Fluidd). Принтер и сервер в одной LAN. Если чего-то не хватает, `install.sh`
-и `kobra-x-mainsail-and-fluidd status` подскажут нужный пакет; без `ffmpeg` мост работает, но
-веб-камера (`/camera/*`) отключена.
+Requirements: Linux, Python 3.10+ with the `venv` module (on Debian/Ubuntu it comes in a
+separate package `python3.X-venv`, e.g. `sudo apt install python3.13-venv`), `ffmpeg`
+(optional, for the camera: `sudo apt install ffmpeg`), access to GitHub (to download
+Mainsail/Fluidd). The printer and the server must be on the same LAN. If something is
+missing, `install.sh` and `kobra-x-mainsail-and-fluidd status` tell you which package to
+install; without `ffmpeg` the bridge still works, but the webcam (`/camera/*`) is disabled.
 
 ```bash
 git clone https://github.com/OLEGator-Screb/kobra-x-mainsail-and-fluidd.git
@@ -89,126 +86,126 @@ cd kobra-x-mainsail-and-fluidd
 ./install.sh
 ```
 
-Скрипт создаёт venv в `~/.local/share/kobra-x-mainsail-and-fluidd/venv`, ставит пакет и кладёт
-исполняемый файл `~/.local/bin/kobra-x-mainsail-and-fluidd` (добавьте `~/.local/bin` в `PATH`, если нужно).
+The script creates a venv in `~/.local/share/kobra-x-mainsail-and-fluidd/venv`, installs the
+package and places the `kobra-x-mainsail-and-fluidd` executable in `~/.local/bin` (add
+`~/.local/bin` to `PATH` if needed).
 
-При обновлении со старого имени `kobra-bridge` скрипт сам переносит конфиг и данные из
-`~/.config/kobra-bridge` и `~/.local/share/kobra-bridge` (принтеры, `printer.cfg`,
-`moonraker.conf`, UI, G-code, история, база) в новые каталоги; venv пересоздаётся, старый
-лаунчер удаляется.
+When upgrading from the old `kobra-bridge` name, the script moves config and data from
+`~/.config/kobra-bridge` and `~/.local/share/kobra-bridge` (printers, `printer.cfg`,
+`moonraker.conf`, UI, G-code, history, database) into the new directories, rebuilds the venv
+and removes the old launcher.
 
-Запуск TUI:
+Start the TUI:
 
 ```bash
 kobra-x-mainsail-and-fluidd
 ```
 
-Также можно запускать без установки (из venv):
+You can also run it without installing:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/kobra-x-mainsail-and-fluidd
 ```
 
-## Быстрый старт (TUI)
+## Quick start (TUI)
 
-1. На принтере: **Settings → LAN mode → Enable**.
-2. `kobra-x-mainsail-and-fluidd` → **1) [UI]** → установить Mainsail или Fluidd (можно
-   поставить оба; активный переключается там же, а для одновременной работы каждому UI
-   можно задать свой порт — **Set a dedicated port for Mainsail / Fluidd**).
-3. **2) [Printers] → Add printer** → ввести IP принтера. TUI сам восстановит учётные данные;
-   порт моста и веб-интерфейса можно указать вручную или оставить пустым — тогда
-   выделится первый свободный (`7125`, `7126`, …). Сменить порт позже: **Change bridge /
-   web UI port**.
-4. Сервис запустится автоматически. Открыть в браузере:
-   `http://<ip-сервера>:<порт-принтера>/` — это Mainsail/Fluidd **и** Moonraker API.
-5. OrcaSlicer: физический принтер → **Moonraker** → host `http://<ip-сервера>:<порт>`.
+1. On the printer: **Settings → LAN mode → Enable**.
+2. `kobra-x-mainsail-and-fluidd` → **1) [UI]** → install Mainsail or Fluidd (both can be
+   installed; the active one is switched there too, and each UI can get its own port for
+   simultaneous use — **Set a dedicated port for Mainsail / Fluidd**).
+3. **2) [Printers] → Add printer** → enter the printer IP. The TUI recovers credentials
+   automatically; the bridge/web UI port can be entered manually or left blank to pick the
+   first free one (`7125`, `7126`, …). Change it later via **Change bridge / web UI port**.
+4. The service starts automatically. Open `http://<server-ip>:<printer-port>/` — this is
+   Mainsail/Fluidd **and** the Moonraker API.
+5. OrcaSlicer: physical printer → **Moonraker** → host `http://<server-ip>:<printer-port>`.
 
 ## CLI
 
 ```
-kobra-x-mainsail-and-fluidd                          # TUI (по умолчанию)
-kobra-x-mainsail-and-fluidd install-ui mainsail      # установить/обновить Mainsail (или fluidd)
+kobra-x-mainsail-and-fluidd                          # TUI (default)
+kobra-x-mainsail-and-fluidd install-ui mainsail      # install/update Mainsail (or fluidd)
 kobra-x-mainsail-and-fluidd install-ui fluidd --version v1.39.0
-kobra-x-mainsail-and-fluidd ui mainsail|fluidd       # переключить активный UI
-kobra-x-mainsail-and-fluidd ui                       # показать установленные UI
-kobra-x-mainsail-and-fluidd ui-port fluidd 7126      # отдельный порт для Fluidd (Mainsail остаётся на 7125)
-kobra-x-mainsail-and-fluidd ui-port mainsail 7125    # закрепить Mainsail за основным портом
-kobra-x-mainsail-and-fluidd ui-port fluidd off       # убрать отдельный порт
-kobra-x-mainsail-and-fluidd port <id|name|ip> [порт] # показать/сменить основной порт Moonraker+UI
-kobra-x-mainsail-and-fluidd probe 192.168.1.50       # проверить /info + /ctrl (без сохранения)
+kobra-x-mainsail-and-fluidd ui mainsail|fluidd       # switch the active UI
+kobra-x-mainsail-and-fluidd ui                       # list installed UIs
+kobra-x-mainsail-and-fluidd ui-port fluidd 7126      # dedicated port for Fluidd (Mainsail stays on 7125)
+kobra-x-mainsail-and-fluidd ui-port mainsail 7125    # pin Mainsail to the primary port
+kobra-x-mainsail-and-fluidd ui-port fluidd off       # clear the dedicated port
+kobra-x-mainsail-and-fluidd port <id|name|ip> [port] # show/change the main Moonraker+UI port
+kobra-x-mainsail-and-fluidd probe 192.168.1.50       # test /info + /ctrl (nothing saved)
 kobra-x-mainsail-and-fluidd add 192.168.1.50 [--name "Kobra X"] [--http-port 18910] [--mqtt-port 9883] [--port 7125]
-kobra-x-mainsail-and-fluidd list                     # принтеры + живой статус
+kobra-x-mainsail-and-fluidd list                     # printers + live status
 kobra-x-mainsail-and-fluidd remove <id|name|ip>
-kobra-x-mainsail-and-fluidd rename <id|name|ip> "Новое имя"
+kobra-x-mainsail-and-fluidd rename <id|name|ip> "New name"
 kobra-x-mainsail-and-fluidd start|stop|restart|status
 kobra-x-mainsail-and-fluidd logs -n 100
-kobra-x-mainsail-and-fluidd urls                     # адреса Moonraker/UI и OrcaSlicer
+kobra-x-mainsail-and-fluidd urls                     # Moonraker/UI and OrcaSlicer addresses
 kobra-x-mainsail-and-fluidd systemd-install          # systemd --user unit
-kobra-x-mainsail-and-fluidd serve [--verbose]        # демон в переднем плане
-kobra-x-mainsail-and-fluidd fake-printer             # тестовый принтер на 127.0.0.1:18910/9883
+kobra-x-mainsail-and-fluidd serve [--verbose]        # foreground daemon
+kobra-x-mainsail-and-fluidd fake-printer             # test printer on 127.0.0.1:18910/9883
 ```
 
-## Файлы и порты
+## Files and ports
 
-| Что | Где |
+| What | Where |
 |---|---|
-| Конфиг (права `0600`, там хранятся MQTT-пароли) | `~/.config/kobra-x-mainsail-and-fluidd/config.json` |
-| Лимиты принтера (`printer.cfg`, правится вручную) | `~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/printer.cfg` |
-| Компоненты Moonraker: Spoolman, Telegram (`moonraker.conf`) | `~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/moonraker.conf` |
-| Данные | `~/.local/share/kobra-x-mainsail-and-fluidd/` |
-| Установленные UI | `~/.local/share/kobra-x-mainsail-and-fluidd/ui/{mainsail,fluidd}` |
-| Библиотека G-code | `~/.local/share/kobra-x-mainsail-and-fluidd/gcodes/` |
-| История печати | `~/.local/share/kobra-x-mainsail-and-fluidd/jobs-<printer-id>.json` |
-| База Moonraker (настройки UI) | `~/.local/share/kobra-x-mainsail-and-fluidd/db-<printer-id>.json` |
-| Лог демона | `~/.local/share/kobra-x-mainsail-and-fluidd/bridge.log` |
+| Config (`0600`, stores MQTT passwords) | `~/.config/kobra-x-mainsail-and-fluidd/config.json` |
+| Printer limits (`printer.cfg`, editable by hand) | `~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/printer.cfg` |
+| Moonraker components: Spoolman, Telegram (`moonraker.conf`) | `~/.config/kobra-x-mainsail-and-fluidd/printers/<printer-id>/moonraker.conf` |
+| Data | `~/.local/share/kobra-x-mainsail-and-fluidd/` |
+| Installed UIs | `~/.local/share/kobra-x-mainsail-and-fluidd/ui/{mainsail,fluidd}` |
+| G-code library | `~/.local/share/kobra-x-mainsail-and-fluidd/gcodes/` |
+| Print history | `~/.local/share/kobra-x-mainsail-and-fluidd/jobs-<printer-id>.json` |
+| Moonraker database (UI settings) | `~/.local/share/kobra-x-mainsail-and-fluidd/db-<printer-id>.json` |
+| Daemon log | `~/.local/share/kobra-x-mainsail-and-fluidd/bridge.log` |
 | PID | `~/.local/share/kobra-x-mainsail-and-fluidd/bridge.pid` |
-| Moonraker/UI порты | по принтеру (`7125`, `7126`, … по умолчанию), меняются через `port`/`ui-port` или TUI |
+| Moonraker/UI ports | per printer (`7125`, `7126`, … by default), changeable via `port`/`ui-port` or the TUI |
 
-Два UI одновременно: по умолчанию в корне порта принтера отдаётся активный Mainsail/Fluidd
-(`ui mainsail|fluidd`). Если задать `ui-port` для второго UI (например, `fluidd` → `7126`),
-он откроется на своём порту вместе с полным Moonraker API; порт, совпадающий с основным
-портом принтера, наоборот, закрепляет UI за основным портом. Занятые порты (в том числе
-другого принтера) не назначаются, а смена портов перезапускает мост — при активной печати
-команда откажется это делать.
+Two UIs at once: by default the printer's port serves the active Mainsail/Fluidd
+(`ui mainsail|fluidd`). Setting `ui-port` for the second UI (e.g. `fluidd` → `7126`) serves it
+on its own port together with the full Moonraker API; a port equal to the printer's primary
+port pins that UI to the primary port instead. Busy ports (including another printer's) are
+rejected, and changing ports restarts the bridge — the command refuses to do that while a
+print is running.
 
-Переопределить пути можно переменными `KOBRA_CONFIG`, `KOBRA_DATA_DIR`, `KOBRA_CERTS_DIR`.
-Каждый принтер слушает `0.0.0.0:<port>`. **Moonraker-порты без авторизации** (как у
-обычного Moonraker в доверенной LAN). Не публикуйте их в интернет без reverse-proxy с
-авторизацией.
+Paths can be overridden with `KOBRA_CONFIG`, `KOBRA_DATA_DIR`, `KOBRA_CERTS_DIR`. Each printer
+listens on `0.0.0.0:<port>`. **Moonraker ports have no authentication** (just like a regular
+Moonraker on a trusted LAN). Do not expose them to the internet without an authenticating
+reverse proxy.
 
 ## Systemd
 
 ```bash
 kobra-x-mainsail-and-fluidd systemd-install
-# или вручную создать ~/.config/systemd/user/kobra-x-mainsail-and-fluidd.service
-loginctl enable-linger $USER   # чтобы сервис жил без открытой сессии
+# or create ~/.config/systemd/user/kobra-x-mainsail-and-fluidd.service manually
+loginctl enable-linger $USER   # keep the service running without an open session
 ```
 
-TUI также показывает и «хвостит» лог сервиса.
+The TUI can also display and follow the service log.
 
-## Тестирование без принтера
+## Testing without a printer
 
 ```bash
-kobra-x-mainsail-and-fluidd fake-printer --printing        # уже «печатает» (прогресс, слои, ACE)
-# в другом терминале:
+kobra-x-mainsail-and-fluidd fake-printer --printing        # already "printing" (progress, layers, ACE)
+# in another terminal:
 kobra-x-mainsail-and-fluidd add 127.0.0.1 --name "Fake Kobra"
 kobra-x-mainsail-and-fluidd install-ui mainsail
 kobra-x-mainsail-and-fluidd status
 ```
 
-Fake-принтер реализует HTTP `/info`, `/ctrl`, `/gcode_upload` и MQTT/TLS на порту 9883 с
-тем же клиентским сертификатом. Он также используется в автотестах:
+The fake printer implements HTTP `/info`, `/ctrl`, `/gcode_upload` and MQTT/TLS on port 9883
+with the same client certificate. It is also used by the automated tests:
 
 ```bash
 pip install -e '.[dev]'
 pytest -q
 ```
 
-## Архитектура
+## Architecture
 
 ```
-Mainsail/Fluidd (оригинальные релизы) ──HTTP/WS──► MoonrakerServer (:7125, :7126, …)
+Mainsail/Fluidd (official releases) ──HTTP/WS──► MoonrakerServer (:7125, :7126, …)
                                                           │
                                                    PrinterBridge (asyncio)
                                                           │ MQTT/TLS :9883 + HTTP :18910
@@ -216,45 +213,42 @@ Mainsail/Fluidd (оригинальные релизы) ──HTTP/WS──► M
                                                 Anycubic Kobra X / Kobra 4 / …
 ```
 
-- `credentials.py` — `/info` + `/ctrl`, подпись, AES-128-CBC.
-- `kobra_client.py` — MQTT/TLS клиент (paho-mqtt), запросы/ответы по `msgid`, загрузка G-code.
-- `printer.py` — состояние принтера, опрос, AMS, G-code команды, объекты Klipper/Moonraker.
-- `moonraker.py` — HTTP/WebSocket API Moonraker, статика UI, база данных, история, камера-роуты.
-- `ui_install.py` — скачивание и установка Mainsail/Fluidd из оригинальных релизов.
-- `service.py` — демон, PID/фон, systemd.
-- `tui.py` / `cli.py` — TUI в стиле KIAUH и CLI.
-- `fake_printer.py` — эмулятор принтера для тестов.
-- `docs/PROTOCOL.md` — разобранный протокол Anycubic Kobra LAN.
+- `credentials.py` — `/info` + `/ctrl`, signature, AES-128-CBC.
+- `kobra_client.py` — MQTT/TLS client (paho-mqtt), request/response by `msgid`, G-code upload.
+- `printer.py` — printer state, polling, AMS, G-code commands, Klipper/Moonraker objects.
+- `moonraker.py` — Moonraker HTTP/WebSocket API, UI static files, database, history, camera routes.
+- `ui_install.py` — download and install Mainsail/Fluidd from their official releases.
+- `service.py` — daemon, PID/background mode, systemd.
+- `tui.py` / `cli.py` — KIAUH-style TUI and CLI.
+- `fake_printer.py` — printer emulator for tests.
 
-## Ограничения и замечания
+## Limitations and notes
 
-- Официально проверены Kobra X и Kobra 4; остальные модели (Kobra 3/3 V2/3 Max/S1/S1 Max)
-  используют тот же протокол, но не тестировались на реальном железе.
-- Нет API-ключей/авторизации на Moonraker-портах (Mainsail не умеет API-ключи; для Fluidd/Orca
-  в LAN это обычно приемлемо).
-- Нет прошивки/обновления Klipper, слайсинга и AI-детекции дефектов — это мост управления.
-- Поддержан базовый G-code (нагрев, вентилятор, скорость, парковка, относительные перемещения).
-  Произвольные макросы Klipper не исполняются. Ручные перемещения и нагрев ограничены
-  файлом `printer.cfg` принтера (см. выше); сам G-code печати уходит на принтер целиком и
-  проверяется только штатной прошивкой.
-- Загружать произвольные Python-компоненты Moonraker/Klipper нельзя (это не настоящий
-  Moonraker); эмулируются нужные API: встроенные компоненты, `spoolman`, встроенный
-  Telegram-бот. Сторонние сервисы вроде `moonraker-telegram-bot` отдельно не тестировались.
-- Камера требует `ffmpeg` и поток `rtspUrl` от принтера; при отсутствии потока эндпоинты
-  возвращают 503. На Kobra X прошивка управляет подсветкой только вкл/выкл (яркость всегда
-  100%), поэтому в UI это переключатель, а не слайдер.
-- URL камеры строится по `Host` запроса браузера, чтобы поток был same-origin с UI (Mainsail
-  загружает MJPEG через `fetch`); при работе за reverse-proxy учитывается `X-Forwarded-Proto`.
-- Файлы G-code с подкаталогами поддерживаются в библиотеке, но имя для принтера лучше
-  держать плоским (без `/`).
+- Kobra X and Kobra 4 are officially tested; other models (Kobra 3/3 V2/3 Max/S1/S1 Max) use
+  the same protocol but have not been tested on real hardware.
+- There are no API keys or authentication on Moonraker ports (Mainsail does not support API
+  keys; for Fluidd/Orca on a LAN this is usually acceptable).
+- No Klipper firmware/flashing, slicing or AI defect detection — this is a control bridge.
+- Basic G-code is supported (heating, fan, speed, homing, relative moves). Arbitrary Klipper
+  macros are not executed. Manual moves and heating are limited by the printer's `printer.cfg`
+  (see above); the print G-code itself is sent to the printer in full and is checked only by
+  the stock firmware.
+- Arbitrary Python Moonraker/Klipper components cannot be loaded (this is not real Moonraker);
+  the required APIs are emulated: built-in components, `spoolman`, and the built-in Telegram
+  bot. Third-party services such as `moonraker-telegram-bot` are not tested separately.
+- The camera requires `ffmpeg` and an `rtspUrl` stream from the printer; without a stream the
+  endpoints return 503. On Kobra X the firmware controls the light as on/off only (brightness
+  is always 100%), so the UI shows a switch instead of a slider.
+- The camera URL is built from the browser request's `Host` so that the stream is same-origin
+  with the UI (Mainsail loads MJPEG via `fetch`); behind a reverse proxy `X-Forwarded-Proto`
+  is taken into account.
+- G-code files with subdirectories are supported in the library, but the filename sent to the
+  printer is best kept flat (no `/`).
 
-## Лицензия и благодарности
+## License
 
-- Проект распространяется под **GPL-3.0** (см. `LICENSE`), поскольку использует
-  сертификаты Anycubic Slicer Next и знания о протоколе из GPL-проекта Kobralink.
-- Сертификаты `certs/anycubic_slicer.*` — сторонний материал Anycubic, включены для
-  совместимости (срок действия до 2123 года). См. `THIRD_PARTY_NOTICES.md`.
-- Mainsail и Fluidd не входят в репозиторий: они скачиваются во время установки из своих
-  оригинальных релизов и сохраняют собственные лицензии.
-- Огромная благодарность [NatHacks/Kobralink](https://github.com/nathacks/Kobralink) за
-  обратную разработку протокола.
+- This project is licensed under **GPL-3.0** (see `LICENSE`).
+- `certs/anycubic_slicer.*` is third-party Anycubic material included for interoperability
+  (valid until 2123). See `THIRD_PARTY_NOTICES.md`.
+- Mainsail and Fluidd are not part of this repository: they are downloaded from their own
+  official releases during installation and keep their own licenses.

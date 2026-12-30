@@ -691,7 +691,7 @@ def run_tui() -> int:
                 print("  Protocol: /info + /ctrl credential recovery, MQTT/TLS on :9883, G-code upload on :18910.")
                 print("  Serves Mainsail or Fluidd from their original GitHub releases on each printer's port.")
                 print(f"  Version: {__version__}")
-                print("  Protocol research credit: NatHacks/Kobralink (GPL-3.0).")
+                print("  Protocol reference: https://github.com/nathacks/Kobralink")
                 print()
                 pause()
             else:

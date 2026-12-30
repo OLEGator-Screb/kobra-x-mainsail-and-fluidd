@@ -1,6 +1,6 @@
 """Async wrapper around Anycubic's LAN MQTT protocol.
 
-Protocol summary (reverse engineered by the Kobralink project):
+Protocol reference: https://github.com/nathacks/Kobralink
   * TLS MQTT on port 9883 with the Anycubic Slicer client certificate.
   * Subscribe: anycubic/anycubicCloud/v1/printer/public/<modeId>/<deviceId>/#
   * Publish:   anycubic/anycubicCloud/v1/slicer/printer/<modeId>/<deviceId>/<type>
